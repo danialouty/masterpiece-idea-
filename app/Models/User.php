@@ -6,6 +6,9 @@ use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Laravel\Sanctum\HasApiTokens;
 
 class User extends Authenticatable
@@ -31,5 +34,14 @@ class User extends Authenticatable
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
         ];
+    }
+
+    public function patient(): HasOne { return $this->hasOne(Patient::class); }
+    public function centerAdmins(): HasMany { return $this->hasMany(CenterAdmin::class); }
+    public function managedMedicalCenters(): BelongsToMany
+    {
+        return $this->belongsToMany(MedicalCenter::class, 'center_admins')
+            ->withPivot('id')
+            ->withTimestamps();
     }
 }
