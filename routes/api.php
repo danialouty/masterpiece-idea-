@@ -2,6 +2,7 @@
 
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
+use App\Http\Controllers\MedicalCenterController;
 
 Route::get('/user', function (Request $request) {
     return $request->user();
@@ -10,9 +11,7 @@ Route::get('/user', function (Request $request) {
 Route::middleware(['auth:sanctum', 'role:admin,super_admin'])
     ->prefix('admin')
     ->group(function () {
-        Route::get('/profile', function (Request $request) {
-            return response()->json(['data' => $request->user()]);
-        });
+        Route::get('/medical-centers', [MedicalCenterController::class, 'index']);
 
         // Add admin-only CRUD routes inside this group.
     });

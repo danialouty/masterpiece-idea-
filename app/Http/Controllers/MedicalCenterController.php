@@ -12,7 +12,9 @@ class MedicalCenterController extends Controller
      */
     public function index()
     {
-        //
+        return MedicalCenter::query()
+            ->latest()
+            ->paginate(10);
     }
 
     /**
