@@ -12,7 +12,7 @@ class Patient extends Model
     /** @use HasFactory<\Database\Factories\PatientFactory> */
     use HasFactory;
 
-    protected $fillable = ['user_id', 'national_number', 'date_of_birth', 'sex', 'address'];
+    protected $fillable = ['user_id', 'national_number', 'phone', 'date_of_birth', 'sex', 'address'];
 
     protected function casts(): array { return ['date_of_birth' => 'date']; }
 

@@ -1,0 +1,8 @@
+html[dir="rtl"] body { direction: rtl; text-align: right; }
+html[dir="rtl"] .language-button, html[dir="rtl"] .language-button span { direction: ltr; }
+html[dir="rtl"] .fa-arrow-right, html[dir="rtl"] .fa-arrow-left { transform: scaleX(-1); }
+html[dir="rtl"] input[type="email"], html[dir="rtl"] input[type="tel"], html[dir="rtl"] input[type="password"], html[dir="rtl"] input[type="date"], html[dir="rtl"] input[inputmode="numeric"] { direction: ltr; text-align: right; }
+html[dir="rtl"] .comparison-scroll, html[dir="rtl"] table { direction: rtl; }
+html[dir="rtl"] .floating-icons { direction: ltr; }
+.language-button { cursor: pointer; }
+.language-floating { position: fixed; z-index: 1000; top: 16px; inset-inline-end: 18px; padding: 9px 12px; border: 1px solid #d9e2f0; border-radius: 999px; background: #fff; color: #18314b; font: 700 13px Arial, sans-serif; box-shadow: 0 4px 16px #17324d22; }

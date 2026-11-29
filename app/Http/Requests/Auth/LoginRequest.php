@@ -33,6 +33,20 @@ class LoginRequest extends FormRequest
         ];
     }
 
+    public function messages(): array
+    {
+        return [
+            'email.required' => 'أدخلي البريد الإلكتروني.',
+            'email.email' => 'أدخلي بريدًا إلكترونيًا صحيحًا.',
+            'password.required' => 'أدخلي كلمة المرور.',
+        ];
+    }
+
+    protected function prepareForValidation(): void
+    {
+        $this->merge(['email' => Str::lower(trim((string) $this->input('email', '')))]);
+    }
+
     /**
      * Attempt to authenticate the request's credentials.
      *
@@ -42,15 +56,15 @@ class LoginRequest extends FormRequest
     {
         $this->ensureIsNotRateLimited();
 
-        $authenticated = Auth::attempt($this->only('email', 'password'), $this->boolean('remember'));
-        $isAdmin = in_array(Auth::user()?->role, ['admin', 'super_admin'], true);
+        $authenticated = Auth::guard('web')->attempt($this->only('email', 'password'), $this->boolean('remember'));
+        $isAdmin = in_array(Auth::guard('web')->user()?->role, ['admin', 'super_admin'], true);
 
         if (! $authenticated || ! $isAdmin) {
-            Auth::logout();
+            Auth::guard('web')->logout();
             RateLimiter::hit($this->throttleKey());
 
             throw ValidationException::withMessages([
-                'email' => trans('auth.failed'),
+                'email' => 'بيانات الدخول غير صحيحة أو لا يملك الحساب صلاحية دخول الإدارة.',
             ]);
         }
 
@@ -73,10 +87,7 @@ class LoginRequest extends FormRequest
         $seconds = RateLimiter::availableIn($this->throttleKey());
 
         throw ValidationException::withMessages([
-            'email' => trans('auth.throttle', [
-                'seconds' => $seconds,
-                'minutes' => ceil($seconds / 60),
-            ]),
+            'email' => "تجاوزتِ عدد المحاولات المسموح. حاولي مرة أخرى بعد {$seconds} ثانية.",
         ]);
     }
 

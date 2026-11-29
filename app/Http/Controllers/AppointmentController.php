@@ -3,63 +3,102 @@
 namespace App\Http\Controllers;
 
 use App\Models\Appointment;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 
 class AppointmentController extends Controller
 {
-    /**
-     * Display a listing of the resource.
-     */
-    public function index()
+    public function index(Request $request)
     {
-        //
+        $filters = $request->validate([
+            'search' => ['sometimes', 'string', 'max:100'],
+            'status' => ['sometimes', Rule::in(['pending', 'confirmed', 'rejected', 'cancelled', 'completed'])],
+            'date_from' => ['sometimes', 'date'],
+            'date_to' => ['sometimes', 'date'],
+            'center_id' => ['sometimes', 'integer', 'exists:medical_centers,id'],
+        ]);
+
+        return Appointment::query()
+            ->with([
+                'patient:id,user_id,national_number',
+                'patient.user:id,name,email',
+                'procedure:id,name',
+                'slot:id,center_device_id,starts_at,ends_at,status',
+                'slot.centerDevice:id,medical_center_id,medical_device_id',
+                'slot.centerDevice.medicalCenter:id,name',
+                'slot.centerDevice.medicalDevice:id,name',
+                'payments:id,appointment_id,amount,currency,status',
+            ])
+            ->when($filters['status'] ?? null, fn ($query, string $status) => $query->where('status', $status))
+            ->when($filters['search'] ?? null, function ($query, string $search) {
+                $query->where(function ($query) use ($search) {
+                    $query->whereHas('patient.user', fn ($users) => $users->where('name', 'like', "%{$search}%"))
+                        ->orWhereHas('patient', fn ($patients) => $patients->where('national_number', 'like', "%{$search}%"))
+                        ->orWhereHas('patient.user', fn ($users) => $users->where('email', 'like', "%{$search}%"))
+                        ->orWhereHas('procedure', fn ($procedures) => $procedures->where('name', 'like', "%{$search}%"))
+                        ->orWhereHas('slot.centerDevice.medicalCenter', fn ($centers) => $centers->where('name', 'like', "%{$search}%"));
+                });
+            })
+            ->when($filters['center_id'] ?? null, fn ($query, int $centerId) => $query->whereHas('slot.centerDevice', fn ($devices) => $devices->where('medical_center_id', $centerId)))
+            ->when($filters['date_from'] ?? null, fn ($query, string $date) => $query->whereHas('slot', fn ($slots) => $slots->whereDate('starts_at', '>=', $date)))
+            ->when($filters['date_to'] ?? null, fn ($query, string $date) => $query->whereHas('slot', fn ($slots) => $slots->whereDate('starts_at', '<=', $date)))
+            ->latest()
+            ->paginate(15);
     }
 
-    /**
-     * Show the form for creating a new resource.
-     */
-    public function create()
+    public function show(Appointment $appointment): JsonResponse
     {
-        //
+        return response()->json(['data' => $appointment->load([
+            'patient.user',
+            'patient.allergies',
+            'procedure',
+            'slot.centerDevice.medicalCenter',
+            'slot.centerDevice.medicalDevice',
+            'payments',
+        ])]);
     }
 
-    /**
-     * Store a newly created resource in storage.
-     */
-    public function store(Request $request)
+    public function update(Request $request, Appointment $appointment): JsonResponse
     {
-        //
-    }
+        $data = $request->validate([
+            'status' => ['sometimes', Rule::in(['pending', 'confirmed', 'rejected', 'cancelled', 'completed'])],
+            'notes' => ['sometimes', 'nullable', 'string'],
+        ]);
 
-    /**
-     * Display the specified resource.
-     */
-    public function show(Appointment $appointment)
-    {
-        //
-    }
+        DB::transaction(function () use ($appointment, $data) {
+            if (isset($data['status']) && $data['status'] === 'confirmed') {
+                $hasAnotherActiveAppointment = Appointment::query()
+                    ->where('appointment_slot_id', $appointment->appointment_slot_id)
+                    ->whereKeyNot($appointment->id)
+                    ->whereIn('status', ['pending', 'confirmed'])
+                    ->exists();
 
-    /**
-     * Show the form for editing the specified resource.
-     */
-    public function edit(Appointment $appointment)
-    {
-        //
-    }
+                if ($hasAnotherActiveAppointment || $appointment->slot()->where('status', 'blocked')->exists()) {
+                    abort(409, 'This time slot is blocked or already has another active appointment.');
+                }
+            }
 
-    /**
-     * Update the specified resource in storage.
-     */
-    public function update(Request $request, Appointment $appointment)
-    {
-        //
-    }
+            $appointment->update($data);
 
-    /**
-     * Remove the specified resource from storage.
-     */
-    public function destroy(Appointment $appointment)
-    {
-        //
+            if (isset($data['status'])) {
+                if (in_array($data['status'], ['pending', 'confirmed'], true)) {
+                    $appointment->slot()->update(['status' => 'booked']);
+                } elseif (in_array($data['status'], ['rejected', 'cancelled'], true)) {
+                    $anotherActiveAppointment = Appointment::query()
+                        ->where('appointment_slot_id', $appointment->appointment_slot_id)
+                        ->whereKeyNot($appointment->id)
+                        ->whereIn('status', ['pending', 'confirmed'])
+                        ->exists();
+
+                    if (! $anotherActiveAppointment) {
+                        $appointment->slot()->update(['status' => 'available']);
+                    }
+                }
+            }
+        });
+
+        return response()->json(['data' => $appointment->fresh()->load(['patient.user', 'procedure', 'slot.centerDevice.medicalCenter'])]);
     }
 }

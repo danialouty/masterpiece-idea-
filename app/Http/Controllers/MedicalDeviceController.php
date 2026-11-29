@@ -3,63 +3,74 @@
 namespace App\Http\Controllers;
 
 use App\Models\MedicalDevice;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 class MedicalDeviceController extends Controller
 {
-    /**
-     * Display a listing of the resource.
-     */
-    public function index()
+    public function index(Request $request)
     {
-        //
+        $filters = $request->validate([
+            'search' => ['sometimes', 'string', 'max:100'],
+            'center_id' => ['sometimes', 'integer', 'exists:medical_centers,id'],
+            'type' => ['sometimes', 'string', 'max:255'],
+        ]);
+
+        return MedicalDevice::query()
+            ->with(['centerDevices.medicalCenter:id,name', 'procedureDevices.medicalProcedure:id,name'])
+            ->withCount(['centerDevices', 'procedureDevices'])
+            ->when($filters['search'] ?? null, fn ($query, string $search) => $query->where(function ($query) use ($search) {
+                $query->where('name', 'like', "%{$search}%")
+                    ->orWhere('type', 'like', "%{$search}%")
+                    ->orWhereHas('centerDevices.medicalCenter', fn ($centers) => $centers->where('name', 'like', "%{$search}%"));
+            }))
+            ->when($filters['type'] ?? null, fn ($query, string $type) => $query->where('type', $type))
+            ->when($filters['center_id'] ?? null, fn ($query, int $centerId) => $query->whereHas('centerDevices', fn ($links) => $links->where('medical_center_id', $centerId)))
+            ->latest()
+            ->paginate(15);
     }
 
-    /**
-     * Show the form for creating a new resource.
-     */
-    public function create()
+    public function store(Request $request): JsonResponse
     {
-        //
+        $data = $request->validate([
+            'name' => ['required', 'string', 'max:255'],
+            'type' => ['required', 'string', 'max:255'],
+            'description' => ['nullable', 'string'],
+            'preparation_instructions' => ['nullable', 'string'],
+        ]);
+
+        return response()->json(['data' => MedicalDevice::create($data)], 201);
     }
 
-    /**
-     * Store a newly created resource in storage.
-     */
-    public function store(Request $request)
+    public function show(MedicalDevice $medicalDevice): JsonResponse
     {
-        //
+        return response()->json(['data' => $medicalDevice->load(['centerDevices.medicalCenter', 'procedureDevices.medicalProcedure'])]);
     }
 
-    /**
-     * Display the specified resource.
-     */
-    public function show(MedicalDevice $medicalDevice)
+    public function update(Request $request, MedicalDevice $medicalDevice): JsonResponse
     {
-        //
+        $data = $request->validate([
+            'name' => ['sometimes', 'required', 'string', 'max:255'],
+            'type' => ['sometimes', 'required', 'string', 'max:255'],
+            'description' => ['sometimes', 'nullable', 'string'],
+            'preparation_instructions' => ['sometimes', 'nullable', 'string'],
+        ]);
+
+        $medicalDevice->update($data);
+
+        return response()->json(['data' => $medicalDevice->fresh()]);
     }
 
-    /**
-     * Show the form for editing the specified resource.
-     */
-    public function edit(MedicalDevice $medicalDevice)
+    public function destroy(MedicalDevice $medicalDevice): JsonResponse
     {
-        //
-    }
+        if ($medicalDevice->centerDevices()->exists() || $medicalDevice->procedureDevices()->exists()) {
+            return response()->json([
+                'message' => 'This device is assigned to a center or procedure and cannot be deleted yet.',
+            ], 409);
+        }
 
-    /**
-     * Update the specified resource in storage.
-     */
-    public function update(Request $request, MedicalDevice $medicalDevice)
-    {
-        //
-    }
+        $medicalDevice->delete();
 
-    /**
-     * Remove the specified resource from storage.
-     */
-    public function destroy(MedicalDevice $medicalDevice)
-    {
-        //
+        return response()->json([], 204);
     }
 }
